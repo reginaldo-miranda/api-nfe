@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>api_nfe — Painel de Testes Fiscal</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #22c55e;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 20px; }
+    .container { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+    h1 { margin: 0; font-size: 22px; }
+    .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #334155; }
+    .badge.ok { background: rgba(34,197,94,.2); color: #4ade80; }
+    .badge.err { background: rgba(239,68,68,.2); color: #f87171; }
+    .badge.warn { background: rgba(245,158,11,.2); color: #fbbf24; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab { padding: 10px 16px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--muted); cursor: pointer; font-weight: 600; }
+    .tab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    input, select, textarea { width: 100%; padding: 9px 10px; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 14px; }
+    button { padding: 9px 14px; border-radius: 8px; border: none; background: var(--primary); color: #fff; font-weight: 600; cursor: pointer; font-size: 13px; }
+    button:hover { background: var(--primary-hover); }
+    button.secondary { background: #334155; }
+    button.secondary:hover { background: #475569; }
+    button.success { background: #16a34a; }
+    button.danger { background: #dc2626; }
+    button.warn { background: #d97706; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); font-weight: 600; }
+    .hidden { display: none; }
+    .row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    pre { background: #020617; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 12px; border: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>api_nfe — Painel de Testes Fiscal</h1>
+        <small style="color: var(--muted)">NFC-e (65) e NF-e (55) multi-empresa</small>
+      </div>
+      <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span id="healthBadge" class="badge">Verificando...</span>
+        <input id="apiKeyInput" type="password" placeholder="X-API-Key" style="width:260px" />
+        <button class="secondary" onclick="saveApiKey()">Salvar Key</button>
+      </div>
+    </header>
+
+    <div class="tabs">
+      <button id="tabBtn-empresas" class="tab active" onclick="showTab('empresas', this)">1. Empresas & Certificado A1</button>
+      <button id="tabBtn-emitir" class="tab" onclick="showTab('emitir', this)">2. Emitir NFC-e / NF-e</button>
+      <button id="tabBtn-documentos" class="tab" onclick="showTab('documentos', this)">3. Documentos Emitidos</button>
+    </div>
+
+    <!-- ABA EMPRESAS -->
+    <section id="tab-empresas">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h3 style="margin:0">Empresas Cadastradas</h3>
+          <button class="secondary" onclick="loadEmpresas()">Atualizar</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>CNPJ</th>
+              <th>Razão Social</th>
+              <th>UF / Ambiente</th>
+              <th>Certificado</th>
+              <th>Contingência Automática</th>
+              <th>Ações</th>
+            </tr>
+          </thead>
+          <tbody id="empresasBody"></tbody>
+        </table>
+      </div>
+
+      <div id="formEmpresaCard" class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h3 style="margin:0">Cadastrar / Atualizar Empresa</h3>
+          <button type="button" class="secondary" onclick="limparFormEmpresa()">+ Nova Empresa (Limpar)</button>
+        </div>
+        <div class="grid">
+          <div>
+            <label>CNPJ (14 dígitos)</label>
+            <div style="display:flex; gap:6px;">
+              <input id="empCnpj" placeholder="Digite os 14 dígitos" oninput="onCnpjInput(this.value)" />
+              <button type="button" class="secondary" onclick="buscarCnpj()" style="white-space:nowrap;">Buscar CNPJ</button>
+            </div>
+          </div>
+          <div><label>Razão Social</label><input id="empRazao" placeholder="Razão Social" /></div>
+          <div><label>Inscrição Estadual</label><input id="empIe" placeholder="Somente números" /></div>
+          <div><label>CRT</label>
+            <select id="empCrt">
+              <option value="1">1 - Simples Nacional</option>
+              <option value="3">3 - Regime Normal</option>
+              <option value="4">4 - MEI</option>
+            </select>
+          </div>
+          <div><label>UF</label><input id="empUf" placeholder="SP" maxlength="2" /></div>
+          <div><label>Código IBGE Município</label><input id="empIbge" placeholder="7 dígitos" /></div>
+          <div><label>Logradouro</label><input id="empLogr" placeholder="Rua / Av" /></div>
+          <div><label>Número</label><input id="empNum" placeholder="SN" /></div>
+          <div><label>Bairro</label><input id="empBairro" placeholder="Bairro" /></div>
+          <div><label>Cidade</label><input id="empCidade" placeholder="Cidade" /></div>
+          <div><label>CEP</label><input id="empCep" placeholder="8 dígitos" /></div>
+          <div><label>Ambiente</label>
+            <select id="empAmb">
+              <option value="homologacao">Homologação</option>
+              <option value="producao">Produção</option>
+            </select>
+          </div>
+          <div><label>CSC ID (NFC-e)</label><input id="empCscId" placeholder="Ex: 1 ou 2" /></div>
+          <div><label>CSC Token (NFC-e)</label><input id="empCscToken" placeholder="Deixe vazio para manter o atual" /></div>
+        </div>
+        <div style="margin-top:12px; display:flex; gap:10px; align-items:center;">
+          <button onclick="saveEmpresa()">Salvar Empresa</button>
+          <span id="empMsg" style="font-size:13px; color:var(--muted)"></span>
+        </div>
+      </div>
+
+      <div id="certCard" class="card">
+        <h3 style="margin-top:0">Enviar Certificado Digital A1 (.pfx)</h3>
+        <div class="grid">
+          <div><label>CNPJ da Empresa</label><input id="certCnpj" placeholder="Clique em Usar no Upload ou digite" /></div>
+          <div><label>Arquivo .pfx</label><input id="certFile" type="file" accept=".pfx,.p12" /></div>
+          <div><label>Senha do Certificado</label><input id="certSenha" type="password" /></div>
+        </div>
+        <div style="margin-top:12px; display:flex; gap:10px; align-items:center;">
+          <button onclick="uploadCert()">Enviar Certificado</button>
+          <span id="certMsg" style="font-size:13px; color:var(--muted)"></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ABA EMITIR -->
+    <section id="tab-emitir" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0">Emitir Nota / Cupom de Teste</h3>
+        <div class="grid">
+          <div><label>Empresa</label><select id="emitEmpresa"></select></div>
+          <div><label>Modelo</label>
+            <select id="emitModelo" onchange="toggleDest()">
+              <option value="65">65 - NFC-e (Cupom Fiscal)</option>
+              <option value="55">55 - NF-e (Nota Fiscal)</option>
+            </select>
+          </div>
+          <div><label>Idempotency Key</label><input id="emitIdem" /></div>
+          <div><label>Natureza da Operação</label><input id="emitNatOp" value="VENDA AO CONSUMIDOR" /></div>
+        </div>
+
+        <h4 style="margin:16px 0 8px">Item de Teste</h4>
+        <div class="grid">
+          <div><label>Código</label><input id="itemCod" value="101" /></div>
+          <div><label>Descrição</label><input id="itemDesc" value="Produto Teste" /></div>
+          <div><label>NCM (8 dígitos)</label><input id="itemNcm" value="09012100" /></div>
+          <div><label>CFOP</label><input id="itemCfop" value="5102" /></div>
+          <div><label>CSOSN</label><input id="itemCsosn" value="102" /></div>
+          <div><label>Quantidade</label><input id="itemQtd" type="number" step="0.01" value="1" /></div>
+          <div><label>Valor Unitário (R$)</label><input id="itemVal" type="number" step="0.01" value="25.00" /></div>
+        </div>
+
+        <div id="destBox" class="hidden" style="margin-top:14px;">
+          <h4 style="margin:8px 0">Destinatário (Obrigatório para NF-e 55 — fica em branco na NFC-e)</h4>
+          <div class="grid">
+            <div><label>CPF ou CNPJ</label><input id="destDoc" placeholder="11 ou 14 dígitos" /></div>
+            <div><label>Nome / Razão Social</label><input id="destNome" placeholder="Nome ou Razão Social" /></div>
+            <div><label>Inscrição Estadual (opcional)</label><input id="destIe" placeholder="Deixe vazio se não contribuinte" /></div>
+            <div><label>Logradouro</label><input id="destLogr" placeholder="Rua / Avenida" /></div>
+            <div><label>Número</label><input id="destNum" placeholder="SN" /></div>
+            <div><label>Bairro</label><input id="destBairro" placeholder="Bairro" /></div>
+            <div><label>IBGE</label><input id="destIbge" placeholder="Ex: 3526902" /></div>
+            <div><label>Cidade</label><input id="destCidade" placeholder="Cidade" /></div>
+            <div><label>UF</label><input id="destUf" placeholder="SP" maxlength="2" /></div>
+            <div><label>CEP</label><input id="destCep" placeholder="8 dígitos" /></div>
+          </div>
+        </div>
+
+        <div style="margin-top:16px; display:flex; gap:10px; align-items:center;">
+          <button class="success" onclick="emitirDocumento()">Emitir Agora</button>
+          <button class="secondary" onclick="newIdem()">Gerar Nova IdempotencyKey</button>
+        </div>
+        <div id="emitResult" style="margin-top:14px;"></div>
+      </div>
+    </section>
+
+    <!-- ABA DOCUMENTOS -->
+    <section id="tab-documentos" class="hidden">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <h3 style="margin:0">Documentos Fiscais</h3>
+          <button class="secondary" onclick="loadDocumentos()">Atualizar</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Mod / Nº / Série</th>
+              <th>Chave de Acesso</th>
+              <th>Valor</th>
+              <th>Status</th>
+              <th>Motivo</th>
+              <th>Ações</th>
+            </tr>
+          </thead>
+          <tbody id="docsBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const DEFAULT_KEY = 'troque-esta-chave-mestra-em-producao';
+    const keyInput = document.getElementById('apiKeyInput');
+    keyInput.value = localStorage.getItem('api_nfe_key') || DEFAULT_KEY;
+
+    function getHeaders(extra = {}) {
+      return { 'X-API-Key': keyInput.value.trim(), ...extra };
+    }
+
+    function saveApiKey() {
+      localStorage.setItem('api_nfe_key', keyInput.value.trim());
+      loadEmpresas();
+      loadDocumentos();
+    }
+
+    function newIdem() {
+      document.getElementById('emitIdem').value = 'painel-' + Date.now();
+    }
+    newIdem();
+
+    function showTab(name, btn) {
+      document.querySelectorAll('section').forEach(s => s.classList.add('hidden'));
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.remove('hidden');
+      (btn || document.getElementById('tabBtn-' + name)).classList.add('active');
+      localStorage.setItem('api_nfe_active_tab', name);
+      if (name === 'documentos') loadDocumentos();
+    }
+
+    const PERSIST_EMIT_IDS = [
+      'emitEmpresa', 'emitModelo', 'emitNatOp',
+      'itemCod', 'itemDesc', 'itemNcm', 'itemCfop', 'itemCsosn', 'itemQtd', 'itemVal',
+      'destDoc', 'destNome', 'destIe', 'destLogr', 'destNum', 'destBairro', 'destIbge', 'destCidade', 'destUf', 'destCep'
+    ];
+
+    function saveEmitFormState() {
+      const state = {};
+      for (const id of PERSIST_EMIT_IDS) {
+        const el = document.getElementById(id);
+        if (el) state[id] = el.value;
+      }
+      localStorage.setItem('api_nfe_emit_form', JSON.stringify(state));
+    }
+
+    function restoreEmitFormState() {
+      try {
+        const raw = localStorage.getItem('api_nfe_emit_form');
+        if (!raw) return;
+        const state = JSON.parse(raw);
+        for (const id of PERSIST_EMIT_IDS) {
+          const el = document.getElementById(id);
+          if (el && state[id] !== undefined && state[id] !== '') {
+            el.value = state[id];
+          }
+        }
+      } catch {}
+      toggleDest(false);
+    }
+
+    for (const id of PERSIST_EMIT_IDS) {
+      const el = document.getElementById(id);
+      if (el) {
+        el.addEventListener('input', saveEmitFormState);
+        el.addEventListener('change', saveEmitFormState);
+      }
+    }
+
+    function toggleDest(updateNatOp = true) {
+      const mod = document.getElementById('emitModelo').value;
+      document.getElementById('destBox').classList.toggle('hidden', mod === '65');
+      if (updateNatOp) {
+        const nat = document.getElementById('emitNatOp');
+        if (mod === '55' && nat.value === 'VENDA AO CONSUMIDOR') nat.value = 'VENDA DE MERCADORIA';
+        if (mod === '65' && nat.value === 'VENDA DE MERCADORIA') nat.value = 'VENDA AO CONSUMIDOR';
+        saveEmitFormState();
+      }
+    }
+
+    async function checkHealth() {
+      const badge = document.getElementById('healthBadge');
+      try {
+        const res = await fetch('/health');
+        const data = await res.json();
+        badge.textContent = data.status === 'ok' ? 'API Online • DB OK' : 'API Degradada';
+        badge.className = 'badge ' + (data.status === 'ok' ? 'ok' : 'err');
+      } catch {
+        badge.textContent = 'API Offline';
+        badge.className = 'badge err';
+      }
+    }
+
+    let empresasCache = [];
+    async function loadEmpresas() {
+      const res = await fetch('/v1/empresas', { headers: getHeaders() });
+      if (!res.ok) return;
+      const list = await res.json();
+      empresasCache = list;
+      const body = document.getElementById('empresasBody');
+      const sel = document.getElementById('emitEmpresa');
+      body.innerHTML = '';
+      sel.innerHTML = '';
+      for (const e of list) {
+        const opt = document.createElement('option');
+        opt.value = e.cnpj;
+        opt.textContent = `${e.cnpj} - ${e.razaoSocial}`;
+        sel.appendChild(opt);
+
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${e.cnpj}</td>
+          <td>${e.razaoSocial}</td>
+          <td>${e.uf} / ${e.ambiente}</td>
+          <td>${e.temCertificado ? '<span class="badge ok">A1 OK</span>' : '<span class="badge warn">Sem A1</span>'}</td>
+          <td>
+            <button class="${e.autoContingency ? 'success' : 'secondary'}" onclick="toggleAutoCont('${e.cnpj}', ${!e.autoContingency})">
+              ${e.autoContingency ? 'Ligada' : 'Desligada'}
+            </button>
+          </td>
+          <td class="row-actions">
+            <button class="secondary" onclick="editarEmpresa('${e.cnpj}')">Editar</button>
+            <button class="secondary" onclick="selectEmpresaForCert('${e.cnpj}')">Usar no Upload</button>
+          </td>
+        `;
+        body.appendChild(tr);
+      }
+
+      if (!document.getElementById('empCnpj').value && list.length > 0) {
+        const savedCnpj = localStorage.getItem('api_nfe_selected_cnpj');
+        const target = list.find(x => x.cnpj === savedCnpj) || list[0];
+        preencherFormEmpresa(target);
+      }
+    }
+
+    async function checkCertStatus(cnpj) {
+      const msg = document.getElementById('certMsg');
+      if (!cnpj) { msg.textContent = ''; return; }
+      try {
+        const res = await fetch(`/v1/empresas/${cnpj}/certificado`, { headers: getHeaders() });
+        const info = await res.json();
+        if (info.exists && info.valido) {
+          msg.style.color = '#4ade80';
+          msg.textContent = `✅ Certificado já gravado: ${info.titular || cnpj} (válido até ${info.dataValidadeFormatada} • ${info.diasRestantes} dias). Não precisa enviar de novo!`;
+        } else if (info.exists && info.vencido) {
+          msg.style.color = '#f87171';
+          msg.textContent = `❌ Certificado vencido em ${info.dataValidadeFormatada}. Envie um novo .pfx.`;
+        } else {
+          msg.style.color = '#fbbf24';
+          msg.textContent = '⚠️ Nenhum certificado A1 instalado ainda para este CNPJ.';
+        }
+      } catch {}
+    }
+
+    function preencherFormEmpresa(e) {
+      document.getElementById('empCnpj').value = e.cnpj || '';
+      document.getElementById('empRazao').value = e.razaoSocial || '';
+      document.getElementById('empIe').value = e.inscricaoEstadual || '';
+      document.getElementById('empCrt').value = e.crt || '1';
+      document.getElementById('empUf').value = e.uf || '';
+      document.getElementById('empIbge').value = e.ibge || '';
+      document.getElementById('empLogr').value = e.logradouro || '';
+      document.getElementById('empNum').value = e.numero || '';
+      document.getElementById('empBairro').value = e.bairro || '';
+      document.getElementById('empCidade').value = e.cidade || '';
+      document.getElementById('empCep').value = e.cep || '';
+      document.getElementById('empAmb').value = e.ambiente || 'homologacao';
+      document.getElementById('empCscId').value = e.cscId || '';
+      document.getElementById('empCscToken').value = '';
+      if (e.cnpj) {
+        document.getElementById('certCnpj').value = e.cnpj;
+        localStorage.setItem('api_nfe_selected_cnpj', e.cnpj);
+        checkCertStatus(e.cnpj);
+      }
+    }
+
+    function editarEmpresa(cnpj) {
+      const emp = empresasCache.find(x => x.cnpj === cnpj);
+      if (!emp) return;
+      preencherFormEmpresa(emp);
+      document.getElementById('empMsg').textContent = `Editando ${emp.razaoSocial} (${emp.cnpj}).`;
+      document.getElementById('formEmpresaCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function limparFormEmpresa() {
+      preencherFormEmpresa({});
+      document.getElementById('certCnpj').value = '';
+      document.getElementById('empMsg').textContent = 'Pronto para cadastrar nova empresa.';
+    }
+
+    async function toggleAutoCont(cnpj, nextVal) {
+      await fetch(`/v1/empresas/${cnpj}/config`, {
+        method: 'PATCH',
+        headers: getHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ autoContingency: nextVal })
+      });
+      loadEmpresas();
+    }
+
+    let lastCnpjLookedUp = '';
+    function onCnpjInput(val) {
+      const digits = String(val || '').replace(/\D/g, '');
+      if (digits.length === 14 && digits !== lastCnpjLookedUp) {
+        buscarCnpj();
+      }
+    }
+
+    async function buscarCnpj() {
+      const digits = document.getElementById('empCnpj').value.replace(/\D/g, '');
+      const msg = document.getElementById('empMsg');
+      if (digits.length !== 14) {
+        msg.textContent = 'Informe 14 dígitos para buscar o CNPJ.';
+        return;
+      }
+      lastCnpjLookedUp = digits;
+      msg.textContent = 'Buscando dados do CNPJ...';
+      try {
+        const res = await fetch(`/v1/consulta-cnpj/${digits}`, { headers: getHeaders() });
+        const data = await res.json();
+        if (!res.ok) {
+          msg.textContent = `Aviso: ${data.error}`;
+          return;
+        }
+        const e = data.empresa || {};
+        if (e.razaoSocial) document.getElementById('empRazao').value = e.razaoSocial;
+        if (e.inscricaoEstadual) document.getElementById('empIe').value = e.inscricaoEstadual;
+        if (e.crt) document.getElementById('empCrt').value = e.crt;
+        if (e.uf) document.getElementById('empUf').value = e.uf;
+        if (e.ibge) document.getElementById('empIbge').value = e.ibge;
+        if (e.logradouro) document.getElementById('empLogr').value = e.logradouro;
+        if (e.numero) document.getElementById('empNum').value = e.numero;
+        if (e.bairro) document.getElementById('empBairro').value = e.bairro;
+        if (e.cidade) document.getElementById('empCidade').value = e.cidade;
+        if (e.cep) document.getElementById('empCep').value = e.cep;
+        if (e.ambiente) document.getElementById('empAmb').value = e.ambiente;
+        if (e.cscId) document.getElementById('empCscId').value = e.cscId;
+        msg.textContent = `Dados preenchidos (${data.source === 'local' ? 'cadastro local' : 'consulta pública ' + data.source}).`;
+      } catch (err) {
+        msg.textContent = `Erro ao buscar CNPJ: ${err.message}`;
+      }
+    }
+
+    async function saveEmpresa() {
+      const msg = document.getElementById('empMsg');
+      msg.textContent = 'Salvando...';
+      const payload = {
+        cnpj: document.getElementById('empCnpj').value,
+        razaoSocial: document.getElementById('empRazao').value,
+        inscricaoEstadual: document.getElementById('empIe').value,
+        crt: document.getElementById('empCrt').value,
+        uf: document.getElementById('empUf').value,
+        ibge: document.getElementById('empIbge').value,
+        logradouro: document.getElementById('empLogr').value,
+        numero: document.getElementById('empNum').value,
+        bairro: document.getElementById('empBairro').value,
+        cidade: document.getElementById('empCidade').value,
+        cep: document.getElementById('empCep').value,
+        ambiente: document.getElementById('empAmb').value,
+        cscId: document.getElementById('empCscId').value,
+        cscToken: document.getElementById('empCscToken').value
+      };
+      const res = await fetch('/v1/empresas', {
+        method: 'POST',
+        headers: getHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (res.ok && data.cnpj) {
+        document.getElementById('certCnpj').value = data.cnpj;
+      }
+      msg.textContent = res.ok ? `Empresa ${data.cnpj} salva!` : `Erro: ${data.error}`;
+      loadEmpresas();
+    }
+
+    function selectEmpresaForCert(cnpj) {
+      document.getElementById('certCnpj').value = cnpj;
+      document.getElementById('certMsg').textContent = `CNPJ ${cnpj} selecionado! Escolha o .pfx, digite a senha e clique em Enviar Certificado.`;
+      document.getElementById('certCard').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      document.getElementById('certFile').focus();
+    }
+
+    async function uploadCert() {
+      const msg = document.getElementById('certMsg');
+      const file = document.getElementById('certFile').files[0];
+      if (!file) { msg.textContent = 'Selecione um arquivo .pfx'; return; }
+      const cnpj = document.getElementById('certCnpj').value.replace(/\D/g, '');
+      const form = new FormData();
+      form.append('certificado', file);
+      form.append('senha', document.getElementById('certSenha').value);
+      msg.textContent = 'Enviando...';
+      try {
+        const res = await fetch(`/v1/empresas/${cnpj}/certificado`, {
+          method: 'POST',
+          headers: getHeaders(),
+          body: form
+        });
+        const data = await res.json();
+        msg.textContent = res.ok ? `Certificado válido até ${data.certificado.dataValidadeFormatada}` : `Erro: ${data.error}`;
+        loadEmpresas();
+      } catch (err) {
+        msg.textContent = `Erro ao enviar: ${err.message}`;
+      }
+    }
+
+    async function emitirDocumento() {
+      const mod = document.getElementById('emitModelo').value;
+      const qtd = Number(document.getElementById('itemQtd').value);
+      const val = Number(document.getElementById('itemVal').value);
+      const total = Number((qtd * val).toFixed(2));
+
+      const payload = {
+        empresaCnpj: document.getElementById('emitEmpresa').value,
+        idempotencyKey: document.getElementById('emitIdem').value,
+        naturezaOperacao: document.getElementById('emitNatOp').value,
+        itens: [{
+          codigo: document.getElementById('itemCod').value,
+          descricao: document.getElementById('itemDesc').value,
+          ncm: document.getElementById('itemNcm').value,
+          cfop: document.getElementById('itemCfop').value,
+          csosn: document.getElementById('itemCsosn').value,
+          quantidade: qtd,
+          precoUnitario: val
+        }],
+        pagamentos: [{ tipo: '01', valor: total }]
+      };
+
+      if (mod === '55') {
+        const doc = document.getElementById('destDoc').value.replace(/\D/g, '');
+        payload.destinatario = {
+          [doc.length === 11 ? 'cpf' : 'cnpj']: doc,
+          nome: document.getElementById('destNome').value,
+          inscricaoEstadual: document.getElementById('destIe').value || undefined,
+          endereco: {
+            logradouro: document.getElementById('destLogr').value,
+            numero: document.getElementById('destNum').value,
+            bairro: document.getElementById('destBairro').value,
+            ibge: document.getElementById('destIbge').value,
+            cidade: document.getElementById('destCidade').value,
+            uf: document.getElementById('destUf').value,
+            cep: document.getElementById('destCep').value
+          }
+        };
+      }
+
+      const endpoint = mod === '55' ? '/v1/nfe/emitir' : '/v1/nfce/emitir';
+      const box = document.getElementById('emitResult');
+      box.innerHTML = 'Emitindo...';
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: getHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        box.innerHTML = `<pre style="color:#f87171">${JSON.stringify(data, null, 2)}</pre>`;
+        return;
+      }
+
+      const d = data.documento;
+      newIdem();
+      box.innerHTML = `
+        <div class="row-actions" style="margin-bottom:8px;">
+          <button onclick="openAuthorizedFile('/v1/documentos/${d.chaveAcesso}/pdf', 'application/pdf')">Abrir DANFE PDF</button>
+          <button class="secondary" onclick="openAuthorizedFile('/v1/documentos/${d.chaveAcesso}/xml', 'application/xml')">Abrir XML</button>
+        </div>
+        <pre>${JSON.stringify(data, null, 2)}</pre>
+      `;
+    }
+
+    async function loadDocumentos() {
+      const res = await fetch('/v1/documentos?limit=30', { headers: getHeaders() });
+      if (!res.ok) return;
+      const docs = await res.json();
+      const body = document.getElementById('docsBody');
+      body.innerHTML = '';
+      for (const d of docs) {
+        const badgeCls = d.status === 'AUTORIZADO' ? 'ok' : (d.status === 'CONTINGENCIA' ? 'warn' : 'err');
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>Mod ${d.modelo}<br/><small>Nº ${d.numero} / S.${d.serie}</small></td>
+          <td style="font-family:monospace; font-size:11px;">${d.chaveAcesso}</td>
+          <td>R$ ${Number(d.valorTotal).toFixed(2)}</td>
+          <td><span class="badge ${badgeCls}">${d.status}</span></td>
+          <td><small>${d.motivo || '-'}</small></td>
+          <td class="row-actions">
+            <button onclick="openAuthorizedFile('/v1/documentos/${d.chaveAcesso}/pdf', 'application/pdf')">PDF</button>
+            <button class="secondary" onclick="openAuthorizedFile('/v1/documentos/${d.chaveAcesso}/xml', 'application/xml')">XML</button>
+            ${d.status === 'CONTINGENCIA' ? `<button class="warn" onclick="retentar('${d.chaveAcesso}')">Retentar</button>` : ''}
+          </td>
+        `;
+        body.appendChild(tr);
+      }
+    }
+
+    async function retentar(chave) {
+      await fetch(`/v1/documentos/${chave}/retentar`, { method: 'POST', headers: getHeaders() });
+      loadDocumentos();
+    }
+
+    async function openAuthorizedFile(url, mime) {
+      const res = await fetch(url, { headers: getHeaders() });
+      if (!res.ok) { alert('Erro ao abrir arquivo'); return; }
+      const blob = new Blob([await res.arrayBuffer()], { type: mime });
+      window.open(URL.createObjectURL(blob), '_blank');
+    }
+
+    checkHealth();
+    loadEmpresas().then(() => {
+      restoreEmitFormState();
+      const savedTab = localStorage.getItem('api_nfe_active_tab');
+      if (savedTab && ['empresas', 'emitir', 'documentos'].includes(savedTab)) {
+        showTab(savedTab);
+      }
+    });
+  </script>
+</body>
+</html>

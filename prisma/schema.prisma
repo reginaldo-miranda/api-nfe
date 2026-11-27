@@ -1,0 +1,123 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model ApiClient {
+  id        String   @id @default(cuid())
+  nome      String   // ex: "appBarCashFb", "erp-pet", "ERP", "contabil"
+  apiKey    String   @unique
+  ativo     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Empresa {
+  id                  String   @id @default(cuid())
+  cnpj                String   @unique
+  razaoSocial         String
+  nomeFantasia        String?
+  inscricaoEstadual   String?
+  inscricaoMunicipal  String?
+  crt                 String   @default("1") // 1=Simples, 2=Simples Excesso, 3=Regime Normal, 4=MEI
+  uf                  String
+  ibge                String
+  logradouro          String
+  numero              String   @default("SN")
+  complemento         String?
+  bairro              String
+  cidade              String
+  cep                 String
+  telefone            String?
+  ambiente            String   @default("homologacao") // homologacao | producao
+
+  // Certificado Digital A1
+  certificadoPath     String?
+  certificadoSenhaEnc String?  // Criptografada com AES-256-GCM
+
+  // CSC para NFC-e (modelo 65)
+  cscId               String?
+  cscTokenEnc         String?  // Criptografado com AES-256-GCM
+
+  // Configurações de emissão e contingência
+  autoContingency     Boolean  @default(false) // Botão liga/desliga nos sistemas clientes
+  reformaAtiva        Boolean  @default(false) // IBS/CBS NT 2025.002
+  defaultIbsCst       String   @default("410")
+  defaultIbsClassTrib String   @default("410031")
+  defaultCbsCst       String   @default("410")
+  defaultCbsClassTrib String   @default("410031")
+  webhookUrl          String?
+
+  ativo               Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  sequencias          SequenciaFiscal[]
+  documentos          DocumentoFiscal[]
+}
+
+model SequenciaFiscal {
+  id            String   @id @default(cuid())
+  empresaId     String
+  modelo        String   // "65" (NFC-e) | "55" (NF-e)
+  serie         Int      @default(1)
+  ultimoNumero  Int      @default(0)
+  updatedAt     DateTime @updatedAt
+
+  empresa       Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+
+  @@unique([empresaId, modelo, serie])
+}
+
+model DocumentoFiscal {
+  id              String   @id @default(cuid())
+  empresaId       String
+  sistemaOrigem   String   // ex: "appBarCashFb", "erp-pet", "ERP"
+  idempotencyKey  String
+  modelo          String   // "65" | "55"
+  serie           Int
+  numero          Int
+  chaveAcesso     String   @unique
+  ambiente        String   // "homologacao" | "producao"
+  tipoEmissao     String   @default("1") // "1"=Normal, "9"=Contingência offline NFC-e
+  status          String   // AUTORIZADO | CONTINGENCIA | REJEITADO | CANCELADO | INUTILIZADO | ERRO_COMUNICACAO
+  protocolo       String?
+  motivo          String?
+  cStat           String?
+  valorTotal      Decimal  @db.Decimal(12, 2)
+  xmlPath         String?
+  xmlConteudo     String?  @db.Text
+  payloadOriginal Json?
+  tentativas      Int      @default(1)
+  dhEmissao       DateTime @default(now())
+  dhContingencia  DateTime?
+  justificativa   String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  empresa         Empresa  @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  eventos         EventoFiscal[]
+
+  @@unique([empresaId, idempotencyKey])
+  @@index([empresaId, status])
+  @@index([modelo, status])
+}
+
+model EventoFiscal {
+  id          String   @id @default(cuid())
+  documentoId String
+  tipo        String   // CANCELAMENTO | CCE | INUTILIZACAO
+  sequencia   Int      @default(1)
+  protocolo   String?
+  cStat       String?
+  motivo      String?
+  justificativa String?
+  xmlConteudo String?  @db.Text
+  createdAt   DateTime @default(now())
+
+  documento   DocumentoFiscal @relation(fields: [documentoId], references: [id], onDelete: Cascade)
+}

@@ -1,0 +1,42 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: api_nfe_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-api_nfe}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-api_nfe_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-api_nfe}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - api_nfe_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-api_nfe}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api_nfe:
+    build: .
+    container_name: api_nfe_app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${PORT:-3333}:3333"
+    environment:
+      PORT: 3333
+      DATABASE_URL: postgresql://${POSTGRES_USER:-api_nfe}:${POSTGRES_PASSWORD:-api_nfe_pass}@postgres:5432/${POSTGRES_DB:-api_nfe}?schema=public
+      MASTER_API_KEY: ${MASTER_API_KEY:-troque-esta-chave-mestra-em-producao}
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-troque-esta-chave-de-criptografia-32bytes}
+      STORAGE_DIR: /app/storage
+      CERTS_DIR: /app/certs
+      CONTINGENCY_WORKER_INTERVAL_MS: ${CONTINGENCY_WORKER_INTERVAL_MS:-60000}
+    volumes:
+      - ./storage:/app/storage
+      - ./certs:/app/certs
+
+volumes:
+  api_nfe_pgdata:

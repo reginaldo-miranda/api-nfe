@@ -28,6 +28,7 @@ services:
       - "${PORT:-3333}:3333"
     environment:
       PORT: 3333
+      TZ: America/Sao_Paulo
       DATABASE_URL: postgresql://${POSTGRES_USER:-api_nfe}:${POSTGRES_PASSWORD:-api_nfe_pass}@postgres:5432/${POSTGRES_DB:-api_nfe}?schema=public
       MASTER_API_KEY: ${MASTER_API_KEY:-troque-esta-chave-mestra-em-producao}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-troque-esta-chave-de-criptografia-32bytes}

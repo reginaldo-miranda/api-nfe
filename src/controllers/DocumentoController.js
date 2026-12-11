@@ -1,6 +1,15 @@
 import prisma from '../lib/prisma.js';
 import documentService from '../services/DocumentService.js';
 import danfeService from '../services/DanfeService.js';
+import { extractQrCodeUrl } from '../services/XmlBuilder.js';
+
+function formatDocSummary(doc) {
+  const { xmlConteudo, payloadOriginal, ...resumo } = doc;
+  return {
+    ...resumo,
+    qrCodeUrl: doc.modelo === '65' ? extractQrCodeUrl(xmlConteudo) : null
+  };
+}
 
 async function emitirPorModelo(req, res, modelo) {
   try {
@@ -18,10 +27,9 @@ async function emitirPorModelo(req, res, modelo) {
       sistemaOrigem
     });
 
-    const { xmlConteudo, payloadOriginal, ...resumo } = result.documento;
     return res.status(result.idempotent ? 200 : 201).json({
       idempotent: result.idempotent,
-      documento: resumo
+      documento: formatDocSummary(result.documento)
     });
   } catch (err) {
     return res.status(400).json({ error: err.message });
@@ -81,8 +89,7 @@ export async function buscarDocumento(req, res) {
     });
     if (!doc) return res.status(404).json({ error: 'Documento não encontrado.' });
 
-    const { xmlConteudo, payloadOriginal, ...resumo } = doc;
-    res.json(resumo);
+    res.json(formatDocSummary(doc));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -183,8 +190,7 @@ export async function retentarContingencia(req, res) {
   try {
     const { chaveOuId } = req.params;
     const updated = await documentService.retentarContingencia(chaveOuId);
-    const { xmlConteudo, payloadOriginal, ...resumo } = updated;
-    res.json(resumo);
+    res.json(formatDocSummary(updated));
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

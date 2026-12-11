@@ -8,6 +8,7 @@ import { calculateDocumentTaxes } from './TaxCalculator.js';
 import {
   buildDocumentXml,
   attachNfceQrCode,
+  buildNfeProcXml,
   buildEventXml,
   buildInutilizacaoXml
 } from './XmlBuilder.js';
@@ -107,11 +108,12 @@ class DocumentService {
       throw new Error('Campo obrigatório: idempotencyKey');
     }
 
-    // Idempotência: se já foi processado com esta chave, retorna o registro existente
+    // Idempotência: retorna o registro existente se já foi autorizado/contingência/cancelado.
+    // Se a tentativa anterior foi REJEITADO ou ERRO_COMUNICACAO, permite reprocessar após correção.
     const existing = await prisma.documentoFiscal.findUnique({
       where: { empresaId_idempotencyKey: { empresaId: empresa.id, idempotencyKey } }
     });
-    if (existing) {
+    if (existing && !['REJEITADO', 'ERRO_COMUNICACAO'].includes(existing.status)) {
       return { idempotent: true, documento: existing };
     }
 
@@ -189,33 +191,44 @@ class DocumentService {
         protocolo = sefazResp.protocolo || null;
         motivo = sefazResp.motivo || null;
         cStat = sefazResp.cStat || null;
+        if (status === 'AUTORIZADO' && sefazResp.protNFeXml) {
+          finalXml = buildNfeProcXml(finalXml, sefazResp.protNFeXml);
+        }
       }
     }
 
     const xmlPath = saveXmlToDisk(empresa.cnpj, mod, accessKey, finalXml);
-    const documento = await prisma.documentoFiscal.create({
-      data: {
-        empresaId: empresa.id,
-        sistemaOrigem,
-        idempotencyKey,
-        modelo: mod,
-        serie,
-        numero,
-        chaveAcesso: accessKey,
-        ambiente: empresa.ambiente,
-        tipoEmissao,
-        status,
-        protocolo,
-        motivo,
-        cStat,
-        valorTotal: taxes.totals.vNF,
-        xmlPath,
-        xmlConteudo: finalXml,
-        payloadOriginal: payload,
-        dhContingencia,
-        justificativa
-      }
-    });
+    const docData = {
+      empresaId: empresa.id,
+      sistemaOrigem,
+      idempotencyKey,
+      modelo: mod,
+      serie,
+      numero,
+      chaveAcesso: accessKey,
+      ambiente: empresa.ambiente,
+      tipoEmissao,
+      status,
+      protocolo,
+      motivo,
+      cStat,
+      valorTotal: taxes.totals.vNF,
+      xmlPath,
+      xmlConteudo: finalXml,
+      payloadOriginal: payload,
+      dhContingencia,
+      justificativa
+    };
+
+    const documento = existing
+      ? await prisma.documentoFiscal.update({
+          where: { id: existing.id },
+          data: {
+            ...docData,
+            tentativas: { increment: 1 }
+          }
+        })
+      : await prisma.documentoFiscal.create({ data: docData });
 
     return { idempotent: false, documento };
   }
@@ -240,6 +253,13 @@ class DocumentService {
     });
 
     const newStatus = sefazResp.status === 'ERRO_COMUNICACAO' ? 'CONTINGENCIA' : sefazResp.status;
+    let xmlConteudoAtualizado = doc.xmlConteudo;
+    let xmlPathAtualizado = doc.xmlPath;
+    if (newStatus === 'AUTORIZADO' && sefazResp.protNFeXml) {
+      xmlConteudoAtualizado = buildNfeProcXml(doc.xmlConteudo, sefazResp.protNFeXml);
+      xmlPathAtualizado = saveXmlToDisk(doc.empresa.cnpj, doc.modelo, doc.chaveAcesso, xmlConteudoAtualizado);
+    }
+
     const updated = await prisma.documentoFiscal.update({
       where: { id: doc.id },
       data: {
@@ -247,6 +267,8 @@ class DocumentService {
         protocolo: sefazResp.protocolo || doc.protocolo,
         motivo: sefazResp.motivo,
         cStat: sefazResp.cStat,
+        xmlConteudo: xmlConteudoAtualizado,
+        xmlPath: xmlPathAtualizado,
         tentativas: { increment: 1 }
       }
     });

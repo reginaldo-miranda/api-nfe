@@ -356,6 +356,20 @@ export function attachNfceQrCode(signedXml, { empresa, accessKey, cscTokenPlain 
   return { xmlWithSupl, qrCodeUrl };
 }
 
+export function buildNfeProcXml(signedXml, protNFeXml) {
+  if (!signedXml || !protNFeXml) return signedXml;
+  if (signedXml.includes('<nfeProc')) return signedXml;
+  const cleanNfe = String(signedXml).replace(/<\?xml[^?]*\?>/g, '').trim();
+  const cleanProt = String(protNFeXml).replace(/<\?xml[^?]*\?>/g, '').trim();
+  return `<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">${cleanNfe}${cleanProt}</nfeProc>`;
+}
+
+export function extractQrCodeUrl(xml) {
+  if (!xml) return null;
+  const match = String(xml).match(/<qrCode>(?:<!\[CDATA\[)?([\s\S]*?)(?:\]\]>)?<\/qrCode>/);
+  return match ? match[1].trim() : null;
+}
+
 export function buildEventXml({ empresa, chaveAcesso, tipoEvento, sequencia = 1, protocolo = '', justificativa = '', correcao = '' }) {
   const cOrgao = getUfCode(empresa);
   const tpAmb = empresa.ambiente === 'producao' ? '1' : '2';

@@ -155,7 +155,8 @@ export async function uploadCertificado(req, res) {
     const certsDir = process.env.CERTS_DIR || path.resolve(process.cwd(), 'certs');
     fs.mkdirSync(certsDir, { recursive: true });
     const destPath = path.join(certsDir, `${empresa.cnpj}.pfx`);
-    fs.renameSync(req.file.path, destPath);
+    fs.copyFileSync(req.file.path, destPath);
+    try { fs.unlinkSync(req.file.path); } catch {}
 
     const info = getCertInfo(destPath, senha || '');
     if (!info.exists || info.error) {

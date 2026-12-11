@@ -91,9 +91,10 @@ function buildSoapEnvelope(wsdlNamespace, innerXml) {
   ].join('');
 }
 
-function parseAuthorizationResponse(xmlResp) {
+export function parseAuthorizationResponse(xmlResp) {
   const cStatLote = (xmlResp.match(/<retEnviNFe[^>]*>[\s\S]*?<cStat>(\d+)<\/cStat>/) || [])[1] || null;
   if (cStatLote === '104') {
+    const fullProtMatch = xmlResp.match(/(<protNFe\b[^>]*>[\s\S]*?<\/protNFe>)/);
     const protMatch = xmlResp.match(/<protNFe[^>]*>[\s\S]*?<infProt>([\s\S]*?)<\/infProt>/);
     if (protMatch) {
       const infProt = protMatch[1];
@@ -105,6 +106,7 @@ function parseAuthorizationResponse(xmlResp) {
         cStat,
         protocolo: nProt,
         motivo: xMotivo,
+        protNFeXml: fullProtMatch ? fullProtMatch[1] : null,
         rawResponse: xmlResp
       };
     }

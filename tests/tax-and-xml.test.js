@@ -5,9 +5,12 @@ import { calculateDocumentTaxes } from '../src/services/TaxCalculator.js';
 import {
   generateAccessKey,
   buildDocumentXml,
+  buildNfeProcXml,
+  extractQrCodeUrl,
   buildEventXml,
   buildInutilizacaoXml
 } from '../src/services/XmlBuilder.js';
+import { parseAuthorizationResponse } from '../src/services/SefazClient.js';
 
 const empresaSimples = {
   id: 'emp-1',
@@ -144,4 +147,29 @@ test('buildEventXml e buildInutilizacaoXml geram IDs válidos', () => {
   });
   assert.match(inut.xml, /<xServ>INUTILIZAR<\/xServ>/);
   assert.match(inut.xml, /<nNFIni>000000011<\/nNFIni>/);
+});
+
+test('buildNfeProcXml, extractQrCodeUrl e parseAuthorizationResponse funcionam juntos', () => {
+  const sefazXml = `
+    <retEnviNFe versao="4.00">
+      <cStat>104</cStat>
+      <protNFe versao="4.00">
+        <infProt>
+          <cStat>100</cStat>
+          <xMotivo>Autorizado o uso da NF-e</xMotivo>
+          <nProt>143260000012345</nProt>
+        </infProt>
+      </protNFe>
+    </retEnviNFe>
+  `;
+  const parsed = parseAuthorizationResponse(sefazXml);
+  assert.equal(parsed.status, 'AUTORIZADO');
+  assert.equal(parsed.protocolo, '143260000012345');
+  assert.ok(parsed.protNFeXml && parsed.protNFeXml.includes('<protNFe'));
+
+  const signedXml = '<NFe><infNFe></infNFe><infNFeSupl><qrCode>https://nfce.svrs.rs.gov.br/qrcode?p=123</qrCode></infNFeSupl></NFe>';
+  const proc = buildNfeProcXml(signedXml, parsed.protNFeXml);
+  assert.match(proc, /<nfeProc[^>]*>/);
+  assert.match(proc, /<protNFe[^>]*>/);
+  assert.equal(extractQrCodeUrl(proc), 'https://nfce.svrs.rs.gov.br/qrcode?p=123');
 });

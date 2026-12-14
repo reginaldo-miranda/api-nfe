@@ -45,6 +45,79 @@ async function notifyWebhook(empresa, documento) {
   }
 }
 
+class ValidationError extends Error {
+  constructor(message, codigo, camposFaltantes = []) {
+    super(message);
+    this.name = 'ValidationError';
+    this.statusCode = 422;
+    this.codigo = codigo;
+    this.camposFaltantes = camposFaltantes;
+  }
+}
+
+function validateDestinatarioNfe(payload) {
+  const dest = payload?.destinatario || {};
+  const end = dest.endereco || {};
+  const faltantes = [];
+
+  const cpf = String(dest.cpf || '').replace(/\D/g, '');
+  const cnpj = String(dest.cnpj || '').replace(/\D/g, '');
+  const cpfValido = cpf.length === 11 && !/^0+$/.test(cpf);
+  const cnpjValido = cnpj.length === 14 && !/^0+$/.test(cnpj);
+  if (!cpfValido && !cnpjValido) {
+    faltantes.push({ campo: 'destinatario.cpfCnpj', label: 'CPF ou CNPJ' });
+  }
+
+  const nome = String(dest.nome || '').trim();
+  if (!nome || nome.length < 2 || nome.toUpperCase() === 'CONSUMIDOR FINAL') {
+    faltantes.push({ campo: 'destinatario.nome', label: 'Nome / Razão Social' });
+  }
+
+  const logradouro = String(end.logradouro || '').trim();
+  if (!logradouro || logradouro.toLowerCase() === 'nao informado' || logradouro.toLowerCase() === 'não informado') {
+    faltantes.push({ campo: 'destinatario.endereco.logradouro', label: 'Logradouro (Rua/Av.)' });
+  }
+
+  const numero = String(end.numero || '').trim();
+  if (!numero) {
+    faltantes.push({ campo: 'destinatario.endereco.numero', label: 'Número do endereço' });
+  }
+
+  const bairro = String(end.bairro || '').trim();
+  if (!bairro) {
+    faltantes.push({ campo: 'destinatario.endereco.bairro', label: 'Bairro' });
+  }
+
+  const cidade = String(end.cidade || '').trim();
+  if (!cidade) {
+    faltantes.push({ campo: 'destinatario.endereco.cidade', label: 'Cidade / Município' });
+  }
+
+  const uf = String(end.uf || '').trim();
+  if (uf.length !== 2) {
+    faltantes.push({ campo: 'destinatario.endereco.uf', label: 'UF (Estado)' });
+  }
+
+  const cep = String(end.cep || '').replace(/\D/g, '');
+  if (cep.length !== 8) {
+    faltantes.push({ campo: 'destinatario.endereco.cep', label: 'CEP (8 dígitos)' });
+  }
+
+  const ibge = String(end.ibge || '').replace(/\D/g, '');
+  if (ibge.length !== 7) {
+    faltantes.push({ campo: 'destinatario.endereco.ibge', label: 'Código IBGE do Município (7 dígitos)' });
+  }
+
+  if (faltantes.length > 0) {
+    const lista = faltantes.map(f => f.label).join(', ');
+    throw new ValidationError(
+      `Dados obrigatórios do destinatário incompletos para NF-e (modelo 55): ${lista}.`,
+      'DESTINATARIO_INCOMPLETO',
+      faltantes
+    );
+  }
+}
+
 class DocumentService {
   async resolveEmpresa(cnpjOrId) {
     const clean = String(cnpjOrId || '').replace(/\D/g, '');
@@ -115,6 +188,10 @@ class DocumentService {
     });
     if (existing && !['REJEITADO', 'ERRO_COMUNICACAO'].includes(existing.status)) {
       return { idempotent: true, documento: existing };
+    }
+
+    if (mod === '55') {
+      validateDestinatarioNfe(payload);
     }
 
     const { senha, certPath } = this.validateCert(empresa);

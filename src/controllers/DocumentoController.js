@@ -32,6 +32,13 @@ async function emitirPorModelo(req, res, modelo) {
       documento: formatDocSummary(result.documento)
     });
   } catch (err) {
+    if (err.statusCode === 422) {
+      return res.status(422).json({
+        error: err.message,
+        codigo: err.codigo || 'VALIDACAO',
+        camposFaltantes: err.camposFaltantes || []
+      });
+    }
     return res.status(400).json({ error: err.message });
   }
 }

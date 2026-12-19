@@ -26,11 +26,27 @@ function distributeTotal(globalAmount, itemSubtotals) {
   });
 }
 
-export function calculateDocumentTaxes(payload, empresa) {
+// Vigência automática da Reforma Tributária 2027 (01/01/2027 00:00:00 BRT -03:00)
+const REFORMA_2027_START_MS = Date.parse('2027-01-01T00:00:00-03:00');
+
+export function isReforma2027Active(empresa = {}, payload = {}, referenceDate = new Date()) {
+  const isHomologacao = empresa?.ambiente !== 'producao';
+  if (isHomologacao && (payload?.simular2027 === true || process.env.FORCE_REFORMA_2027 === 'true')) {
+    return true;
+  }
+  const ts = referenceDate instanceof Date ? referenceDate.getTime() : new Date(referenceDate).getTime();
+  return Number.isFinite(ts) && ts >= REFORMA_2027_START_MS;
+}
+
+export function calculateDocumentTaxes(payload, empresa, options = {}) {
   const itens = payload.itens || [];
   if (itens.length === 0) {
     throw new Error('O documento fiscal precisa ter pelo menos 1 item.');
   }
+
+  const is2027 = options.is2027 !== undefined
+    ? Boolean(options.is2027)
+    : isReforma2027Active(empresa, payload, options.referenceDate);
 
   const crt = String(empresa.crt || '1');
   const isSimplesOrMei = crt === '1' || crt === '4';
@@ -59,12 +75,18 @@ export function calculateDocumentTaxes(payload, empresa) {
     vIPI: 0,
     vNF: 0,
     vBCIBSCBS: 0,
+    vDifIBSUF: 0,
     vIBSUF: 0,
+    vDifIBSMun: 0,
     vIBSMun: 0,
     vIBS: 0,
+    vDifCBS: 0,
     vCBS: 0,
     vIS: 0,
-    hasIbsCbs: false
+    vNFTot: 0,
+    hasIbsCbs: false,
+    hasIs: false,
+    is2027
   };
 
   const calculatedItems = itens.map((item, idx) => {
@@ -113,26 +135,66 @@ export function calculateDocumentTaxes(payload, empresa) {
     }
 
     const pIBSUF = Number(item.ibsAliquota || 0);
-    const pIBSMun = 0;
+    const pIBSMun = Number(item.ibsMunAliquota || 0);
     const pCBS = Number(item.cbsAliquota || 0);
     const pIS = Number(item.isAliquota || 0);
 
-    const vIBSUF = pIBSUF > 0 ? round2(vProd * (pIBSUF / 100)) : 0;
-    const vIBSMun = 0;
-    const vIBS = round2(vIBSUF + vIBSMun);
-    const vCBS = pCBS > 0 ? round2(vProd * (pCBS / 100)) : 0;
-    const vIS = pIS > 0 ? round2(vProd * (pIS / 100)) : 0;
+    // Imposto Seletivo (IS) - vigente a partir de 2027 (ou em homologação quando simular2027=true)
+    const includeIs = is2027 && pIS > 0;
+    const vIS = includeIs ? round2(baseItem * (pIS / 100)) : 0;
 
-    const includeIbsCbs = Boolean(empresa.reformaAtiva) && (!isSimplesOrMei || pIBSUF > 0 || pCBS > 0);
-    if (includeIbsCbs) {
-      totals.hasIbsCbs = true;
-      totals.vBCIBSCBS = round2(totals.vBCIBSCBS + vProd);
-      totals.vIBSUF = round2(totals.vIBSUF + vIBSUF);
-      totals.vIBSMun = round2(totals.vIBSMun + vIBSMun);
-      totals.vIBS = round2(totals.vIBS + vIBS);
-      totals.vCBS = round2(totals.vCBS + vCBS);
+    // Base de cálculo IBS/CBS: em 2027 usa baseItem + vIS (LC 214/2025); em 2026 mantém compatibilidade com vProd
+    const vBCIBSCBS = is2027 ? round2(baseItem + vIS) : vProd;
+
+    const pDifIBSUF = Number(item.ibsUfDifAliquota || 0);
+    const pRedIBSUF = Number(item.ibsUfRedAliquota || 0);
+    const pIBSUFEfet = pRedIBSUF > 0 ? round2(pIBSUF * (1 - pRedIBSUF / 100)) : pIBSUF;
+    const vIBSUFBruto = pIBSUF > 0 ? round2(vBCIBSCBS * (pIBSUFEfet / 100)) : 0;
+    const vDifIBSUF = pDifIBSUF > 0 ? round2(vIBSUFBruto * (pDifIBSUF / 100)) : 0;
+    const vIBSUF = round2(vIBSUFBruto - vDifIBSUF);
+
+    const pDifIBSMun = Number(item.ibsMunDifAliquota || 0);
+    const pRedIBSMun = Number(item.ibsMunRedAliquota || 0);
+    const pIBSMunEfet = pRedIBSMun > 0 ? round2(pIBSMun * (1 - pRedIBSMun / 100)) : pIBSMun;
+    const vIBSMunBruto = pIBSMun > 0 ? round2(vBCIBSCBS * (pIBSMunEfet / 100)) : 0;
+    const vDifIBSMun = pDifIBSMun > 0 ? round2(vIBSMunBruto * (pDifIBSMun / 100)) : 0;
+    const vIBSMun = round2(vIBSMunBruto - vDifIBSMun);
+
+    const vIBS = round2(vIBSUF + vIBSMun);
+
+    const pDifCBS = Number(item.cbsDifAliquota || 0);
+    const pRedCBS = Number(item.cbsRedAliquota || 0);
+    const pCBSEfet = pRedCBS > 0 ? round2(pCBS * (1 - pRedCBS / 100)) : pCBS;
+    const vCBSBruto = pCBS > 0 ? round2(vBCIBSCBS * (pCBSEfet / 100)) : 0;
+    const vDifCBS = pDifCBS > 0 ? round2(vCBSBruto * (pDifCBS / 100)) : 0;
+    const vCBS = round2(vCBSBruto - vDifCBS);
+
+    // Em 2027: CRT 1/4 (Simples/MEI) só destaca IBS/CBS se optar (reformaAtiva=true) ou informar alíquota > 0.
+    // CRT 2/3 em 2027 (ou reformaAtiva=true com alíquota/regra): destaca conforme LC 214/2025.
+    const hasExplicitReformaRate = pIBSUF > 0 || pIBSMun > 0 || pCBS > 0;
+    const includeIbsCbs = is2027
+      ? ((!isSimplesOrMei && Boolean(empresa.reformaAtiva || hasExplicitReformaRate)) || Boolean(empresa.reformaAtiva && hasExplicitReformaRate) || hasExplicitReformaRate)
+      : (Boolean(empresa.reformaAtiva) && (!isSimplesOrMei || hasExplicitReformaRate));
+
+    if (includeIs) {
+      totals.hasIs = true;
       totals.vIS = round2(totals.vIS + vIS);
     }
+
+    if (includeIbsCbs) {
+      totals.hasIbsCbs = true;
+      totals.vBCIBSCBS = round2(totals.vBCIBSCBS + vBCIBSCBS);
+      totals.vDifIBSUF = round2(totals.vDifIBSUF + vDifIBSUF);
+      totals.vIBSUF = round2(totals.vIBSUF + vIBSUF);
+      totals.vDifIBSMun = round2(totals.vDifIBSMun + vDifIBSMun);
+      totals.vIBSMun = round2(totals.vIBSMun + vIBSMun);
+      totals.vIBS = round2(totals.vIBS + vIBS);
+      totals.vDifCBS = round2(totals.vDifCBS + vDifCBS);
+      totals.vCBS = round2(totals.vCBS + vCBS);
+    }
+
+    const vItem = round2(baseItem + vIPI + vIS);
+    totals.vNFTot = round2(totals.vNFTot + vItem);
 
     totals.vProd = round2(totals.vProd + vProd);
     totals.vFrete = round2(totals.vFrete + vFrete);
@@ -161,6 +223,7 @@ export function calculateDocumentTaxes(payload, empresa) {
       vSeg,
       vDesc,
       vOutro,
+      vItem,
       impostos: {
         isSimplesOrMei,
         origem,
@@ -179,21 +242,43 @@ export function calculateDocumentTaxes(payload, empresa) {
         vCOFINS,
         pIPI,
         vIPI,
+        includeIs,
+        isCst: String(item.isCst || '000').replace(/\D/g, '').padStart(3, '0').slice(0, 3),
+        isClassTrib: String(item.isClassTrib || '000001').replace(/\D/g, '').padStart(6, '0').slice(0, 6),
+        vBCIS: baseItem,
+        pIS,
+        vIS,
         includeIbsCbs,
+        vBCIBSCBS,
         ibsCst,
         ibsClassTrib,
         pIBSUF,
+        pIBSUFEfet,
+        pDifIBSUF,
+        vDifIBSUF,
+        pRedIBSUF,
         vIBSUF,
         pIBSMun,
+        pIBSMunEfet,
+        pDifIBSMun,
+        vDifIBSMun,
+        pRedIBSMun,
         vIBSMun,
         vIBS,
         pCBS,
+        pCBSEfet,
+        pDifCBS,
+        vDifCBS,
+        pRedCBS,
         vCBS
       }
     };
   });
 
   totals.vNF = round2(totals.vProd + totals.vFrete + totals.vSeg + totals.vOutro + totals.vIPI - totals.vDesc);
+  if (!totals.hasIs && !totals.hasIbsCbs) {
+    totals.vNFTot = totals.vNF;
+  }
 
   return { items: calculatedItems, totals };
 }

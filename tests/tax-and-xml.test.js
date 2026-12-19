@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { encrypt, decrypt } from '../src/lib/crypto.js';
-import { calculateDocumentTaxes } from '../src/services/TaxCalculator.js';
+import { calculateDocumentTaxes, isReforma2027Active } from '../src/services/TaxCalculator.js';
 import {
   generateAccessKey,
   buildDocumentXml,
@@ -172,4 +172,77 @@ test('buildNfeProcXml, extractQrCodeUrl e parseAuthorizationResponse funcionam j
   assert.match(proc, /<nfeProc[^>]*>/);
   assert.match(proc, /<protNFe[^>]*>/);
   assert.equal(extractQrCodeUrl(proc), 'https://nfce.svrs.rs.gov.br/qrcode?p=123');
+});
+
+test('vigência 2026 vs 2027: preserva 2026 em produção e vira automaticamente em 01/01/2027', () => {
+  const empProd = { ...empresaSimples, ambiente: 'producao', crt: '1' };
+  assert.equal(isReforma2027Active(empProd, { simular2027: true }, new Date('2026-12-31T23:59:59-03:00')), false);
+  assert.equal(isReforma2027Active(empProd, {}, new Date('2027-01-01T00:00:00-03:00')), true);
+  assert.equal(isReforma2027Active(empresaSimples, { simular2027: true }, new Date('2026-12-18T10:00:00-03:00')), true);
+});
+
+test('2027: Simples Nacional (CRT 1) padrão sem alíquota mantém emissão sem IBSCBS', () => {
+  const payload = {
+    itens: [{ codigo: '1', descricao: 'Cafe', quantidade: 1, precoUnitario: 10 }]
+  };
+  const emp2027 = { ...empresaSimples, reformaAtiva: false };
+  const taxes = calculateDocumentTaxes(payload, emp2027, { is2027: true });
+  assert.equal(taxes.totals.hasIbsCbs, false);
+  assert.equal(taxes.totals.hasIs, false);
+
+  const { xmlContent } = buildDocumentXml({
+    empresa: emp2027,
+    modelo: '65',
+    serie: 1,
+    numero: 1,
+    payload,
+    taxes
+  });
+  assert.doesNotMatch(xmlContent, /<IBSCBS>/);
+  assert.doesNotMatch(xmlContent, /<vItem>/);
+});
+
+test('2027 (ou simular2027 em homologação): gera IS, ISTot, IBSCBS com baseItem+vIS, gRed/gDif, vItem e vNFTot', () => {
+  const payload = {
+    simular2027: true,
+    deliveryFee: 10,
+    itens: [
+      {
+        codigo: '1',
+        descricao: 'Bebida Tributada IS',
+        quantidade: 2,
+        precoUnitario: 50,
+        isAliquota: 10,
+        ibsAliquota: 1,
+        ibsUfRedAliquota: 50,
+        cbsAliquota: 8.8,
+        cbsDifAliquota: 10
+      }
+    ]
+  };
+  const taxes = calculateDocumentTaxes(payload, empresaSimples, { is2027: true });
+  assert.equal(taxes.totals.hasIs, true);
+  assert.equal(taxes.totals.hasIbsCbs, true);
+  assert.equal(taxes.totals.vIS, 11);
+  assert.equal(taxes.totals.vBCIBSCBS, 121);
+  assert.equal(taxes.items[0].vItem, 121);
+  assert.equal(taxes.totals.vNFTot, 121);
+
+  const { xmlContent } = buildDocumentXml({
+    empresa: empresaSimples,
+    modelo: '55',
+    serie: 1,
+    numero: 2,
+    payload: {
+      ...payload,
+      destinatario: { cpf: '12345678901', nome: 'Consumidor Teste' }
+    },
+    taxes
+  });
+  assert.match(xmlContent, /<IS><CSTIS>000<\/CSTIS>/);
+  assert.match(xmlContent, /<gRed><pRedAliq>50\.0000<\/pRedAliq><pAliqEfet>0\.5000<\/pAliqEfet><\/gRed>/);
+  assert.match(xmlContent, /<gDif><pDif>10\.0000<\/pDif>/);
+  assert.match(xmlContent, /<vItem>121\.00<\/vItem>/);
+  assert.match(xmlContent, /<ISTot><vIS>11\.00<\/vIS><\/ISTot><IBSCBSTot>/);
+  assert.match(xmlContent, /<vNFTot>121\.00<\/vNFTot>/);
 });

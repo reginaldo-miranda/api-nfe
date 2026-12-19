@@ -66,6 +66,10 @@ export function generateAccessKey({ empresa, modelo, serie, numero, tipoEmissao 
   return `${keyBase}${dv}`;
 }
 
+function tHas2027Reforma(totals) {
+  return Boolean(totals?.is2027 && (totals?.hasIbsCbs || totals?.hasIs));
+}
+
 export function buildDocumentXml({ empresa, modelo, serie, numero, payload, taxes, tipoEmissao = '1', dhContingencia = null, justificativa = null }) {
   const mod = String(modelo) === '55' ? '55' : '65';
   const isNfce = mod === '65';
@@ -239,20 +243,62 @@ export function buildDocumentXml({ empresa, modelo, serie, numero, payload, taxe
     cofins.ele('vCOFINS').txt(imp.vCOFINS.toFixed(2)).up();
     cofins.up().up();
 
+    if (imp.includeIs) {
+      const isEl = imposto.ele('IS');
+      isEl.ele('CSTIS').txt(imp.isCst).up();
+      isEl.ele('cClassTribIS').txt(imp.isClassTrib).up();
+      isEl.ele('vBCIS').txt(imp.vBCIS.toFixed(2)).up();
+      isEl.ele('pIS').txt(imp.pIS.toFixed(4)).up();
+      isEl.ele('vIS').txt(imp.vIS.toFixed(2)).up();
+      isEl.up();
+    }
+
     if (imp.includeIbsCbs) {
       const ibscbs = imposto.ele('IBSCBS');
       ibscbs.ele('CST').txt(imp.ibsCst).up();
       ibscbs.ele('cClassTrib').txt(imp.ibsClassTrib).up();
       const g = ibscbs.ele('gIBSCBS');
-      g.ele('vBC').txt(item.vProd.toFixed(2)).up();
-      g.ele('gIBSUF').ele('pIBSUF').txt(imp.pIBSUF.toFixed(4)).up().ele('vIBSUF').txt(imp.vIBSUF.toFixed(2)).up().up();
-      g.ele('gIBSMun').ele('pIBSMun').txt(imp.pIBSMun.toFixed(4)).up().ele('vIBSMun').txt(imp.vIBSMun.toFixed(2)).up().up();
+      g.ele('vBC').txt(imp.vBCIBSCBS.toFixed(2)).up();
+
+      const gIbsUf = g.ele('gIBSUF');
+      gIbsUf.ele('pIBSUF').txt(imp.pIBSUF.toFixed(4)).up();
+      if (imp.pDifIBSUF > 0) {
+        gIbsUf.ele('gDif').ele('pDif').txt(imp.pDifIBSUF.toFixed(4)).up().ele('vDif').txt(imp.vDifIBSUF.toFixed(2)).up().up();
+      }
+      if (imp.pRedIBSUF > 0) {
+        gIbsUf.ele('gRed').ele('pRedAliq').txt(imp.pRedIBSUF.toFixed(4)).up().ele('pAliqEfet').txt(imp.pIBSUFEfet.toFixed(4)).up().up();
+      }
+      gIbsUf.ele('vIBSUF').txt(imp.vIBSUF.toFixed(2)).up().up();
+
+      const gIbsMun = g.ele('gIBSMun');
+      gIbsMun.ele('pIBSMun').txt(imp.pIBSMun.toFixed(4)).up();
+      if (imp.pDifIBSMun > 0) {
+        gIbsMun.ele('gDif').ele('pDif').txt(imp.pDifIBSMun.toFixed(4)).up().ele('vDif').txt(imp.vDifIBSMun.toFixed(2)).up().up();
+      }
+      if (imp.pRedIBSMun > 0) {
+        gIbsMun.ele('gRed').ele('pRedAliq').txt(imp.pRedIBSMun.toFixed(4)).up().ele('pAliqEfet').txt(imp.pIBSMunEfet.toFixed(4)).up().up();
+      }
+      gIbsMun.ele('vIBSMun').txt(imp.vIBSMun.toFixed(2)).up().up();
+
       g.ele('vIBS').txt(imp.vIBS.toFixed(2)).up();
-      g.ele('gCBS').ele('pCBS').txt(imp.pCBS.toFixed(4)).up().ele('vCBS').txt(imp.vCBS.toFixed(2)).up().up();
+
+      const gCbs = g.ele('gCBS');
+      gCbs.ele('pCBS').txt(imp.pCBS.toFixed(4)).up();
+      if (imp.pDifCBS > 0) {
+        gCbs.ele('gDif').ele('pDif').txt(imp.pDifCBS.toFixed(4)).up().ele('vDif').txt(imp.vDifCBS.toFixed(2)).up().up();
+      }
+      if (imp.pRedCBS > 0) {
+        gCbs.ele('gRed').ele('pRedAliq').txt(imp.pRedCBS.toFixed(4)).up().ele('pAliqEfet').txt(imp.pCBSEfet.toFixed(4)).up().up();
+      }
+      gCbs.ele('vCBS').txt(imp.vCBS.toFixed(2)).up().up();
+
       g.up().up();
     }
 
     imposto.up();
+    if (tHas2027Reforma(taxes.totals)) {
+      det.ele('vItem').txt(item.vItem.toFixed(2)).up();
+    }
     det.up();
   }
 
@@ -281,17 +327,24 @@ export function buildDocumentXml({ empresa, modelo, serie, numero, payload, taxe
   icmsTot.ele('vNF').txt(t.vNF.toFixed(2)).up();
   icmsTot.up();
 
+  if (t.hasIs) {
+    total.ele('ISTot').ele('vIS').txt(t.vIS.toFixed(2)).up().up();
+  }
+
   if (t.hasIbsCbs) {
     const ibsTot = total.ele('IBSCBSTot');
     ibsTot.ele('vBCIBSCBS').txt(t.vBCIBSCBS.toFixed(2)).up();
     const gIbs = ibsTot.ele('gIBS');
-    gIbs.ele('gIBSUF').ele('vDif').txt('0.00').up().ele('vDevTrib').txt('0.00').up().ele('vIBSUF').txt(t.vIBSUF.toFixed(2)).up().up();
-    gIbs.ele('gIBSMun').ele('vDif').txt('0.00').up().ele('vDevTrib').txt('0.00').up().ele('vIBSMun').txt(t.vIBSMun.toFixed(2)).up().up();
+    gIbs.ele('gIBSUF').ele('vDif').txt((t.vDifIBSUF || 0).toFixed(2)).up().ele('vDevTrib').txt('0.00').up().ele('vIBSUF').txt(t.vIBSUF.toFixed(2)).up().up();
+    gIbs.ele('gIBSMun').ele('vDif').txt((t.vDifIBSMun || 0).toFixed(2)).up().ele('vDevTrib').txt('0.00').up().ele('vIBSMun').txt(t.vIBSMun.toFixed(2)).up().up();
     gIbs.ele('vIBS').txt(t.vIBS.toFixed(2)).up();
     gIbs.ele('vCredPres').txt('0.00').up().ele('vCredPresCondSus').txt('0.00').up().up();
-    ibsTot.ele('gCBS').ele('vDif').txt('0.00').up().ele('vDevTrib').txt('0.00').up().ele('vCBS').txt(t.vCBS.toFixed(2)).up().ele('vCredPres').txt('0.00').up().ele('vCredPresCondSus').txt('0.00').up().up();
+    ibsTot.ele('gCBS').ele('vDif').txt((t.vDifCBS || 0).toFixed(2)).up().ele('vDevTrib').txt('0.00').up().ele('vCBS').txt(t.vCBS.toFixed(2)).up().ele('vCredPres').txt('0.00').up().ele('vCredPresCondSus').txt('0.00').up().up();
     ibsTot.up();
-    total.ele('vNFTot').txt(t.vNF.toFixed(2)).up();
+  }
+
+  if (t.hasIbsCbs || t.hasIs) {
+    total.ele('vNFTot').txt(t.vNFTot.toFixed(2)).up();
   }
   total.up();
 

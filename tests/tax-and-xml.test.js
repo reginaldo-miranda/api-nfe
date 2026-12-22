@@ -11,6 +11,7 @@ import {
   buildInutilizacaoXml
 } from '../src/services/XmlBuilder.js';
 import { parseAuthorizationResponse } from '../src/services/SefazClient.js';
+import { buildNfceHtml, buildNfeA4Html } from '../src/services/DanfeService.js';
 
 const empresaSimples = {
   id: 'emp-1',
@@ -245,4 +246,87 @@ test('2027 (ou simular2027 em homologação): gera IS, ISTot, IBSCBS com baseIte
   assert.match(xmlContent, /<vItem>121\.00<\/vItem>/);
   assert.match(xmlContent, /<ISTot><vIS>11\.00<\/vIS><\/ISTot><IBSCBSTot>/);
   assert.match(xmlContent, /<vNFTot>121\.00<\/vNFTot>/);
+});
+
+test('DanfeService gera HTML NF-e A4 e NFC-e com IBS/CBS 2027, pagamentos e troco', () => {
+  const payload = {
+    simular2027: true,
+    destinatario: {
+      cpf: '12345678901',
+      nome: 'Consumidor Teste',
+      endereco: { logradouro: 'Rua A', numero: '10', bairro: 'Centro', cidade: 'Limeira', uf: 'SP', cep: '13480000' }
+    },
+    pagamentos: [
+      { tipo: '03', valor: 60 },
+      { tipo: '01', valor: 50 }
+    ],
+    troco: 10,
+    informacoesAdicionais: 'Pedido balcao 123',
+    itens: [
+      {
+        codigo: '1',
+        descricao: 'Produto Teste 2027',
+        quantidade: 2,
+        precoUnitario: 50,
+        ibsAliquota: 1,
+        cbsAliquota: 8.8
+      }
+    ]
+  };
+  const taxes = calculateDocumentTaxes(payload, empresaSimples, { is2027: true });
+
+  const { xmlContent: xmlNfe, accessKey: keyNfe } = buildDocumentXml({
+    empresa: empresaSimples,
+    modelo: '55',
+    serie: 1,
+    numero: 50,
+    payload,
+    taxes
+  });
+  const htmlNfe = buildNfeA4Html({ numero: 50, serie: 1, chaveAcesso: keyNfe, protocolo: '143260000000001', empresa: empresaSimples }, xmlNfe);
+  assert.match(htmlNfe, /DANFE/);
+  assert.match(htmlNfe, /<svg[^>]*viewBox=/);
+  assert.match(htmlNfe, /SEM VALOR FISCAL/);
+  assert.match(htmlNfe, /TRANSPORTADOR \/ VOLUMES TRANSPORTADOS/);
+  assert.match(htmlNfe, /CÁLCULO DO ISSQN/);
+  assert.match(htmlNfe, /OPTANTE PELO SIMPLES NACIONAL/);
+  assert.match(htmlNfe, /Base CBS: R\$ 100,00 Valor: 8,80/);
+  assert.match(htmlNfe, /Base IBS: R\$ 100,00 Valor: 1,00/);
+  assert.match(htmlNfe, /Pedido balcao 123/);
+
+  // Garante que em 2026 (sem IBSCBS no XML) gera o DANFE 2026 limpo sem exibir IBS/CBS
+  const taxes2026 = calculateDocumentTaxes({
+    itens: [{ codigo: '1', descricao: 'Produto 2026', quantidade: 2, precoUnitario: 50 }]
+  }, empresaSimples, { is2027: false });
+  const { xmlContent: xmlNfe2026, accessKey: keyNfe2026 } = buildDocumentXml({
+    empresa: empresaSimples,
+    modelo: '55',
+    serie: 1,
+    numero: 52,
+    payload,
+    taxes: taxes2026
+  });
+  const htmlNfe2026 = buildNfeA4Html({ numero: 52, serie: 1, chaveAcesso: keyNfe2026, protocolo: '143260000000003', empresa: empresaSimples }, xmlNfe2026);
+  assert.match(htmlNfe2026, /TRANSPORTADOR \/ VOLUMES TRANSPORTADOS/);
+  assert.doesNotMatch(htmlNfe2026, /Base CBS:/);
+  assert.doesNotMatch(htmlNfe2026, /Base IBS:/);
+
+  const { xmlContent: xmlNfce, accessKey: keyNfce } = buildDocumentXml({
+    empresa: empresaSimples,
+    modelo: '65',
+    serie: 1,
+    numero: 51,
+    payload,
+    taxes
+  });
+  const { html: htmlNfce } = buildNfceHtml({ numero: 51, serie: 1, chaveAcesso: keyNfce, protocolo: '143260000000002', empresa: empresaSimples }, xmlNfce);
+  assert.match(htmlNfce, /EMITIDA EM AMBIENTE DE HOMOLOGAÇÃO/);
+  assert.match(htmlNfce, /Qtde\. Total de Itens/);
+  assert.match(htmlNfce, /Valor a Pagar R\$/);
+  assert.match(htmlNfce, /Cartão de Crédito/);
+  assert.match(htmlNfce, /Dinheiro/);
+  assert.match(htmlNfce, /Troco/);
+  assert.match(htmlNfce, /Tributos 2027 \(IBS\/CBS\)/);
+  assert.match(htmlNfce, /Valor CBS: R\$ 8,80/);
+  assert.match(htmlNfce, /Valor IBS: R\$ 1,00/);
 });

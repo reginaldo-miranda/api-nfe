@@ -549,9 +549,10 @@ export function buildNfeA4Html(doc, xml) {
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"/>
 <style>
-  @page { size: A4 portrait; margin: 7mm; }
+  @page { size: A4 portrait; margin: 7mm; background: #ffffff; }
   * { box-sizing: border-box; }
-  body { font-family: Arial, Helvetica, sans-serif; font-size: 8.5px; margin: 0; color: #111; position: relative; }
+  html, body { background: #ffffff !important; color: #111; }
+  body { font-family: Arial, Helvetica, sans-serif; font-size: 8.5px; margin: 0; position: relative; }
   .watermark {
     position: fixed; top: 44%; left: 50%; transform: translate(-50%, -50%) rotate(-32deg);
     font-size: 54px; font-weight: bold; color: rgba(0, 0, 0, 0.08);
